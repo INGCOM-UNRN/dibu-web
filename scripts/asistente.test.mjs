@@ -181,6 +181,31 @@ caso("Markdown segundo fence", "```estructura\n- type: a\n```\n\n```estructura\n
   const ok3 = JSON.stringify(esqR.instrumentation.campos["equipment[].level"].r) === JSON.stringify([0, 1]);
   if (!ok3) fallas++;
   console.log(`${ok3 ? "✓" : "✗"} rango numérico anidado (equipment[].level)${ok3 ? "" : ` ${JSON.stringify(esqR.instrumentation.campos)}`}`);
+
+  // texto_opt + CONST.iter().find (p. ej. single_line.elements[].kind) y match sobre campo de struct (loop_diagram.wires[].kind)
+  const srcInd = `
+    const ELEMENTOS: &[&str] = &["bus", "transformer", "breaker", "motor"];
+    fn render_x(m: &Map) {
+      let kind_s = texto_opt(m, "kind");
+      let Some(&kind) = ELEMENTOS.iter().find(|k| **k == kind_s) else { return; };
+    }
+    fn render_y(m: &Map, cab: &Cable) {
+      let k = texto_opt(m, "wire_kind");
+      match cab.wire_kind.as_str() {
+        "power" => 1,
+        "pneumatic" => 2,
+        "shielded" | "pair" => 3,
+        _ => 0,
+      }
+    }
+  `;
+  total++;
+  const rInd = enumsAnidados(srcInd);
+  const ok4 =
+    JSON.stringify(rInd.kind?.en) === JSON.stringify(["bus", "transformer", "breaker", "motor"]) &&
+    JSON.stringify(rInd.wire_kind?.en) === JSON.stringify(["power", "pneumatic", "shielded", "pair"]);
+  if (!ok4) fallas++;
+  console.log(`${ok4 ? "✓" : "✗"} enums de diagramas industriales (texto_opt + campo struct)${ok4 ? "" : ` ${JSON.stringify(rInd)}`}`);
 }
 
 console.log(`${fallas ? "✗" : "✓"} asistente: ${total - fallas}/${total}`);

@@ -116,9 +116,45 @@ await fijarTexto(JSON.stringify("- type: array\n  values: [3, 1, 4\n"));
 const error = await hasta(`${$(".tarjeta.error .msg-error")}?.textContent`);
 comprobar("error de sintaxis visible", !!error, (error || "").split("\n")[0].slice(0, 80));
 
-// 4. Catálogo completo (todos los tipos) sin bloques con error.
-const elegir = (v) => ev(`{ const s = ${$("#s-ejemplo")}; s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('change')); }`);
+// 4. Panel lateral de ejemplos (árbol colapsable, filtro, diagramas industriales) y catálogo completo.
+const elegir = (v) => ev(`(() => {
+  if (${$("#ejemplos")}.hidden) ${$("#b-ejemplos")}.click();
+  const b = document.querySelector('#ej-arbol button[data-ejemplo=' + ${JSON.stringify(JSON.stringify(v))} + ']');
+  if (!b) throw new Error('ejemplo no encontrado: ' + ${JSON.stringify(v)});
+  b.click();
+})()`);
 await ev("window.confirm = () => true");
+comprobar("panel de ejemplos arranca oculto", await ev(`${$("#ejemplos")}.hidden === true`));
+await ev(`${$("#b-ejemplos")}.click()`);
+const estadoArbol = await ev(`(() => {
+  const cats = [...document.querySelectorAll('#ej-arbol details.ej-cat')];
+  return {
+    visible: !${$("#ejemplos")}.hidden,
+    totalCats: cats.length,
+    colapsadas: cats.slice(1).every(d => !d.open),
+    hayIndustriales: cats.some(d => /industrial/i.test(d.querySelector('.ej-nom').textContent)),
+  };
+})()`);
+comprobar("panel lateral con árbol colapsable por área", estadoArbol.visible && estadoArbol.totalCats >= 12 && estadoArbol.colapsadas && estadoArbol.hayIndustriales,
+  `${estadoArbol.totalCats} categorías`);
+// Filtrar por los nuevos diagramas industriales e insertarlos.
+await fijarTexto(JSON.stringify(""));
+for (const tipo of ["cause_effect", "loop_diagram", "single_line"]) {
+  await ev(`(() => { const i = ${$("#ej-buscar")}; i.value = ${JSON.stringify(tipo)}; i.dispatchEvent(new Event('input')); })()`);
+  const clickOk = await ev(`(() => {
+    const b = [...document.querySelectorAll('#ej-arbol button.ej-item:not([hidden])')].find(x => x.querySelector('.ej-tipo')?.textContent === ${JSON.stringify(tipo)});
+    if (!b || !b.closest('details').open) return false;
+    b.click();
+    return true;
+  })()`);
+  comprobar(`ejemplo industrial ${tipo} en panel lateral`, !!clickOk);
+}
+await ev(`(() => { const i = ${$("#ej-buscar")}; i.value = ""; i.dispatchEvent(new Event('input')); })()`);
+const indOk = await hasta(`${tarjetasOk} === 3 && document.querySelectorAll('.tarjeta.error').length === 0`, 15000);
+comprobar("los 3 diagramas industriales renderizan sin errores", !!indOk);
+await ev(`${$("#ej-cerrar")}.click()`);
+comprobar("botón cerrar oculta el panel lateral", await ev(`${$("#ejemplos")}.hidden === true`));
+
 await elegir("@catalogo");
 await hasta(`document.querySelectorAll('.tarjeta').length > 40 && ${tarjetasOk} === document.querySelectorAll('.tarjeta').length`, 30000);
 const total = await ev(`${$("#e-bloques")}.textContent`);
