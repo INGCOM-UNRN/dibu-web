@@ -223,9 +223,9 @@ function extraerEnumsDeCuerpo(cuerpo, fnsArchivo, constsArchivo, soloBloque = fa
     registrarCandidato(out, m[1], vals, m[3]);
   }
 
-  // 2. match directo sobre `.get("clave")` o `str_opt/str_o/opt_texto/str_b(obj, "clave")`
+  // 2. match directo sobre `.get("clave")` o `str_opt/str_o/opt_texto/str_b/texto_opt(obj, "clave")`
   const reMatchDirecto = new RegExp(
-    `\\bmatch\\s+([^{;]*?(?:(?:str_o|str_opt|opt_texto|str_b)\\s*\\(\\s*&?${objRe}\\s*,\\s*"([A-Za-z][A-Za-z0-9_]*)"|\\b${objRe}\\s*\\.get\\(\\s*"([A-Za-z][A-Za-z0-9_]*)"\\s*\\))[^{;]*)\\{`,
+    `\\bmatch\\s+([^{;]*?(?:(?:str_o|str_opt|opt_texto|str_b|texto_opt)\\s*\\(\\s*&?${objRe}\\s*,\\s*"([A-Za-z][A-Za-z0-9_]*)"|\\b${objRe}\\s*\\.get\\(\\s*"([A-Za-z][A-Za-z0-9_]*)"\\s*\\))[^{;]*)\\{`,
     "g",
   );
   for (const m of cuerpo.matchAll(reMatchDirecto)) {
@@ -241,7 +241,7 @@ function extraerEnumsDeCuerpo(cuerpo, fnsArchivo, constsArchivo, soloBloque = fa
   //    y `if let Some(Value::String(var)) = obj.get("clave")`
   const lecturas = [];
   const reLet = new RegExp(
-    `\\blet\\s+(?:mut\\s+)?([a-z_][a-z0-9_]*)\\s*(?::[^=]+)?=\\s*([^;]*?(?:\\b(?:str_o|str_opt|opt_texto|str_b)\\s*\\(\\s*&?${objRe}\\s*,\\s*"([A-Za-z][A-Za-z0-9_]*)"|\\b${objRe}\\s*\\.get\\(\\s*"([A-Za-z][A-Za-z0-9_]*)"\\s*\\))[^;]*);`,
+    `\\blet\\s+(?:mut\\s+)?([a-z_][a-z0-9_]*)\\s*(?::[^=]+)?=\\s*([^;]*?(?:\\b(?:str_o|str_opt|opt_texto|str_b|texto_opt)\\s*\\(\\s*&?${objRe}\\s*,\\s*"([A-Za-z][A-Za-z0-9_]*)"|\\b${objRe}\\s*\\.get\\(\\s*"([A-Za-z][A-Za-z0-9_]*)"\\s*\\))[^;]*);`,
     "g",
   );
   for (const m of cuerpo.matchAll(reLet)) {
@@ -302,6 +302,17 @@ function extraerEnumsDeCuerpo(cuerpo, fnsArchivo, constsArchivo, soloBloque = fa
     }
   }
 
+  // 5. match sobre campo de struct (`match cab.kind.as_str() { ... }`) cuando ese campo se leyó
+  //    en el mismo cuerpo con el mismo nombre (`texto_opt(m, "kind")`, `m.get("kind")`, etc.).
+  if (!soloBloque) {
+    for (const m of cuerpo.matchAll(/\bmatch\s+[a-z_][a-z0-9_]*\.([a-z_][a-z0-9_]*)(?:\.as_str\(\)|\.as_deref\(\))*\s*\{/g)) {
+      const clave = m[1];
+      if (!new RegExp(`"${clave}"`).test(cuerpo)) continue;
+      const r = extraerMatch(cuerpoDesde(cuerpo, m.index + m[0].length - 1), fnsArchivo);
+      if (r.en.length > 1) registrarCandidato(out, clave, r.en, r.def);
+    }
+  }
+
   return out;
 }
 
@@ -358,6 +369,22 @@ function extraerRangosDeCuerpo(cuerpo, soloBloque = false) {
     const lo = numLiteral(m[2]), hi = numLiteral(m[3]);
     if (!lo || !hi) continue;
     registrarRango(out, m[1], lo.val, hi.val, !lo.esFloat && !hi.esFloat);
+  }
+
+  // 2b. match obj.get("clave")... { Some(v) => ...clamp(min, max), None => def }
+  const reMatchClamp = new RegExp(
+    `\\bmatch\\s+${objRe}\\s*\\.get\\(\\s*"([A-Za-z][A-Za-z0-9_]*)"\\s*\\)[^{;]*\\{`,
+    "g",
+  );
+  for (const m of cuerpo.matchAll(reMatchClamp)) {
+    const bloque = cuerpoDesde(cuerpo, m.index + m[0].length - 1);
+    const mc = /\.clamp\(\s*([^,]+),\s*([^)]+)\)/.exec(bloque);
+    if (!mc) continue;
+    const lo = numLiteral(mc[1]), hi = numLiteral(mc[2]);
+    if (!lo || !hi) continue;
+    const md = /\bNone\s*=>\s*(-?\d[\d_]*(?:\.\d+)?)/.exec(bloque);
+    const def = md ? numLiteral(md[1]) : null;
+    registrarRango(out, m[1], lo.val, hi.val, !lo.esFloat && !hi.esFloat, def ? def.val : undefined);
   }
 
   // 3. lectura de `"clave"` seguida de `(min..=max).contains(&var)` (en las líneas inmediatas)

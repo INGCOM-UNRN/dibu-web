@@ -52,22 +52,30 @@ writeFileSync(join(dist, "dibu.wasm"), wasm); // lo usan las pruebas (smoke, yam
 const leer = (p) => readFileSync(p, "utf8");
 
 // Esquema de campos por tipo (fixtures parseados con el propio motor + código fuente de dibu).
-function esquema() {
+function instanciaWasm() {
   const ex = new WebAssembly.Instance(new WebAssembly.Module(wasm), {}).exports;
+  const leer = (n) => JSON.parse(new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.dibu_out_ptr(), n)));
   const parsear = (t) => {
     const b = new TextEncoder().encode(t);
     const p = ex.dibu_alloc(b.length);
     new Uint8Array(ex.memory.buffer, p, b.length).set(b);
-    const n = ex.dibu_parse(p, b.length);
-    const r = JSON.parse(new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.dibu_out_ptr(), n)));
+    const r = leer(ex.dibu_parse(p, b.length));
     if (r.error) throw new Error(r.error);
     return r.root;
   };
+  const tipos = leer(ex.dibu_types());
+  return { parsear, tipos };
+}
+const motor = instanciaWasm();
+
+function esquema() {
   const textos = ["diagramas_control.yaml", "diagramas_cs.yaml", "diagramas_quimica.yaml", "diagramas_comp.yaml", "diagramas_math.yaml", "kitchen_sink/kitchen_sink.yaml"]
     .map((f) => join(dibu, "fixtures", f))
     .filter(existsSync)
     .map((f) => readFileSync(f, "utf8"));
-  const e = construirEsquema(desdeFixtures(textos, parsear), desdeFuente(join(dibu, "crates")));
+  const completo = construirEsquema(desdeFixtures(textos, motor.parsear), desdeFuente(join(dibu, "crates")));
+  const admitidos = new Set(motor.tipos);
+  const e = Object.fromEntries(Object.entries(completo).filter(([k]) => admitidos.has(k)));
   console.log(`· esquema: ${Object.keys(e).length} tipos`);
   return e;
 }
