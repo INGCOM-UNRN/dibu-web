@@ -960,7 +960,7 @@ function leerCatalogo(yaml) {
     else bloque = bloque.filter((l) => !/^ {2}id:\s/.test(l));
     const texto = bloque.join("\n");
     const tipo = tipoDeTexto(texto);
-    const tit = /^\s+title:\s*["']?(.*?)["']?\s*$/m.exec(texto);
+    const tit = /^\s+(?:title|loop):\s*["']?(.*?)["']?\s*$/m.exec(texto);
     actual.items.push({ tipo, titulo: tit ? tit[1] : "", texto });
     bloque = null;
   };

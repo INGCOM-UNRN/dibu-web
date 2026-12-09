@@ -88,6 +88,47 @@ const fixture = (rel) => {
   return leer(p);
 };
 
+// Completa el catálogo de kitchen_sink con los tipos del motor que aún sólo están en los
+// fixtures por área (p. ej. los diagramas industriales cause_effect, loop_diagram y single_line).
+function catalogo() {
+  const base = fixture("kitchen_sink/kitchen_sink.yaml");
+  if (!base) return "";
+  const existentes = new Set();
+  try {
+    const raiz = motor.parsear(base);
+    const lista = Array.isArray(raiz) ? raiz : raiz?.blocks || [];
+    for (const b of lista) if (b?.type) existentes.add(b.type);
+  } catch { /* base inválida */ }
+  const admitidos = new Set(motor.tipos);
+  const extras = [];
+  for (const rel of ["diagramas_control.yaml", "diagramas_cs.yaml", "diagramas_quimica.yaml", "diagramas_comp.yaml", "diagramas_math.yaml"]) {
+    const p = join(dibu, "fixtures", rel);
+    if (!existsSync(p)) continue;
+    const bloques = [];
+    let actual = null;
+    for (const l of leer(p).replace(/\r\n?/g, "\n").split("\n")) {
+      if (/^-\s/.test(l)) {
+        if (actual) bloques.push(actual.join("\n").trimEnd());
+        actual = [l];
+      } else if (actual && !/^#/.test(l)) {
+        actual.push(l);
+      }
+    }
+    if (actual) bloques.push(actual.join("\n").trimEnd());
+    for (const txt of bloques) {
+      const m = /^\s*(?:-\s+)?type:\s*["']?([A-Za-z0-9_]+)["']?/m.exec(txt);
+      if (!m) continue;
+      const tipo = m[1];
+      if (!admitidos.has(tipo) || existentes.has(tipo)) continue;
+      existentes.add(tipo);
+      extras.push(txt);
+    }
+  }
+  if (!extras.length) return base;
+  console.log(`· catálogo: +${extras.length} tipos industriales desde fixtures`);
+  return `${base.trimEnd()}\n\n# === DIAGRAMAS INDUSTRIALES (${extras.length} tipos) ===\n\n${extras.join("\n\n")}\n`;
+}
+
 // PlantUML compilado a JavaScript con TeaVM (@plantuml/core). Va comprimido con gzip y el editor
 // lo descomprime y lo carga recién cuando aparece el primer bloque PlantUML, así no demora el
 // arranque. `viz-global.js` es Graphviz (sin él, PlantUML usa su layout Smetana); `themes.js` y
@@ -118,7 +159,7 @@ const js = (v) =>
 const datos = `window.DIBU = {
   wasm: ${js(wasm.toString("base64"))},
   worker: ${js(leer(join(web, "worker.js")))},
-  catalogo: ${js(fixture("kitchen_sink/kitchen_sink.yaml"))},
+  catalogo: ${js(catalogo())},
   markdown: ${js(fixture("kitchen_sink/kitchen_sink.md"))},
   esquema: ${js(esquema())},
   plantuml: ${js(plantuml())}
