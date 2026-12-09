@@ -108,6 +108,80 @@ caso("Markdown segundo fence", "```estructura\n- type: a\n```\n\n```estructura\n
   if (!ok) fallas++;
   console.log(`${ok ? "✓" : "✗"} valores sin valor por defecto${ok ? "" : ` ${JSON.stringify(r)}`}`);
 }
+{
+  const { enumsAnidados, construirEsquema } = await import("./esquema.mjs");
+  // str_o + match var.as_str() (p. ej. array.kind)
+  const src1 = `fn render_sec(b: &Bloque) {
+    let tipo = str_o(b, "kind", "list");
+    match tipo.as_str() {
+      "list" => 1,
+      "tuple" => 2,
+      "str" => 3,
+      _ => 0,
+    }
+  }`;
+  total++;
+  const r1 = enumsAnidados(src1);
+  const ok1 = JSON.stringify(r1) === JSON.stringify({ kind: { en: ["list", "tuple", "str"], def: "list" } });
+  if (!ok1) fallas++;
+  console.log(`${ok1 ? "✓" : "✗"} str_o + match as_str()${ok1 ? "" : ` ${JSON.stringify(r1)}`}`);
+
+  // Dos `kind` distintos en el mismo archivo (equipos vs líneas) desambiguados por ejemplos
+  const esq = construirEsquema(
+    {
+      instrumentation: {
+        orden: ["equipment", "lines"],
+        campos: {
+          "equipment[].kind": { k: ["string"], ej: ["tank", "pump"] },
+          "lines[].kind": { k: ["string"], ej: ["electric"] },
+        },
+      },
+    },
+    {
+      instrumentation: {
+        claves: ["equipment", "lines"],
+        enums: {},
+        defs: {},
+        anidados: {
+          kind: [
+            { en: ["tank", "pump", "valve"] },
+            { en: ["process", "electric", "pneumatic"], def: "process" },
+          ],
+        },
+      },
+    },
+  );
+  total++;
+  const ok2 =
+    JSON.stringify(esq.instrumentation.campos["equipment[].kind"].en) === JSON.stringify(["tank", "pump", "valve"]) &&
+    JSON.stringify(esq.instrumentation.campos["lines[].kind"].en) === JSON.stringify(["process", "electric", "pneumatic"]);
+  if (!ok2) fallas++;
+  console.log(`${ok2 ? "✓" : "✗"} desambiguación de kind anidados${ok2 ? "" : ` ${JSON.stringify(esq.instrumentation.campos)}`}`);
+
+  // Rango numérico anidado (p. ej. equipment[].level en 0..=1)
+  const esqR = construirEsquema(
+    {
+      instrumentation: {
+        orden: ["equipment"],
+        campos: { "equipment[].level": { k: ["number"], ej: [0.6] } },
+      },
+    },
+    {
+      instrumentation: {
+        claves: ["equipment"],
+        enums: {},
+        defs: {},
+        rangos: {},
+        anidados: {},
+        rangosAnidados: { level: [{ min: 0, max: 1 }] },
+      },
+    },
+  );
+  total++;
+  const ok3 = JSON.stringify(esqR.instrumentation.campos["equipment[].level"].r) === JSON.stringify([0, 1]);
+  if (!ok3) fallas++;
+  console.log(`${ok3 ? "✓" : "✗"} rango numérico anidado (equipment[].level)${ok3 ? "" : ` ${JSON.stringify(esqR.instrumentation.campos)}`}`);
+}
 
 console.log(`${fallas ? "✗" : "✓"} asistente: ${total - fallas}/${total}`);
 process.exit(fallas ? 1 : 0);

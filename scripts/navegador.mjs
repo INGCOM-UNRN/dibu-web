@@ -217,6 +217,29 @@ if (campo) {
   const lista = await ev(`document.querySelectorAll('#v-lista li').length`);
   comprobar("lista de bloques", lista === 1, `${lista} elemento(s)`);
 }
+// 6b. Campos con valores delimitados (`kind`) se editan con lista desplegable (<select>).
+await fijarTexto(JSON.stringify("- type: array\n  variant: python_sequence\n  kind: list\n  values: [1, 2]\n"));
+const selKind = await hasta(`(() => { const s = document.querySelector('#v-form select[data-ruta="kind"]'); return s && [...s.options].map(o => o.value).join(','); })()`);
+comprobar("kind se muestra como desplegable en Visual", selKind === "list,tuple,str", selKind || "");
+if (selKind) {
+  await ev(`(() => { const s = document.querySelector('#v-form select[data-ruta="kind"]'); s.value = 'tuple'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  const codigoKind = await hasta(`${$("#texto")}.value.includes('kind: tuple')`);
+  comprobar("cambiar el desplegable actualiza el código", !!codigoKind);
+}
+// 6c. Campos numéricos delimitados (`equipment[].level` en 0..1) muestran deslizador y acotan el rango.
+await fijarTexto(JSON.stringify("- type: instrumentation\n  equipment:\n    - id: T1\n      kind: tank\n      at: [2, 2]\n      level: 0.6\n"));
+const lvl = await hasta(`(() => {
+  const n = document.querySelector('#v-form input[type="number"][data-ruta="equipment[].level"]');
+  const r = n && n.closest('.v-rango')?.querySelector('input[type="range"]');
+  const k = document.querySelector('#v-form select[data-ruta="equipment[].kind"]');
+  return n && r && k && [n.min, n.max, r.min, r.max, k.value].join(',');
+})()`);
+comprobar("equipment[].level con deslizador 0..1 y kind desplegable", lvl === "0,1,0,1,tank", lvl || "");
+if (lvl) {
+  await ev(`(() => { const r = document.querySelector('#v-form input[data-ruta="equipment[].level"]').closest('.v-rango').querySelector('input[type="range"]'); r.value = '0.25'; r.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const codigoLvl = await hasta(`${$("#texto")}.value.includes('level: 0.25')`);
+  comprobar("el deslizador actualiza el código", !!codigoLvl);
+}
 
 // 7. Asistente del editor de código: autocompletado, ejemplo al elegir el tipo y líneas.
 await ev(`${$("#t-codigo")}.click()`);
