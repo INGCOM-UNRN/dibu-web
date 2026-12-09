@@ -198,7 +198,7 @@ function valorPorDefecto(info) {
   if (info.en && info.en.length) return info.en[0];
   if (info.ej && info.ej.length) return clonar(info.ej[0]);
   switch ((info.k || [])[0]) {
-    case "number": return 0;
+    case "number": return info.r ? (0 >= info.r[0] && 0 <= info.r[1] ? 0 : info.r[0]) : 0;
     case "boolean": return true;
     case "array": return [];
     case "object": return {};
@@ -213,6 +213,7 @@ function describirInfo(info) {
   if (info.k && info.k.length) partes.push("tipo: " + info.k.map(nombreClase).join(" o "));
   if (info.en) partes.push("valores: " + info.en.join(", "));
   else if (info.ej && info.ej.length && typeof info.ej[0] !== "object") partes.push("ej.: " + info.ej.slice(0, 5).map((x) => JSON.stringify(x)).join(", "));
+  if (info.r) partes.push(`rango: ${info.r[0]}–${info.r[1]}${info.int ? " (entero)" : ""}`);
   if (info.def !== undefined) partes.push(`por defecto: ${info.def}`);
   return partes.join(" · ") || "campo leído por el motor (sin ejemplos)";
 }
@@ -778,17 +779,73 @@ function campo({ tipo, ruta, etiqueta, valor, poner, quitar, mover }) {
       el("input", { id, type: "checkbox", checked: valor, "data-ruta": ruta, onchange: (e) => poner(e.target.checked, { clave }) }),
       el("span", {}));
   } else if (c === "number") {
-    control = el("input", {
-      id, type: "number", value: String(valor), step: "any", "data-ruta": ruta,
-      oninput: (e) => { if (e.target.value !== "" && Number.isFinite(e.target.valueAsNumber)) poner(e.target.valueAsNumber, { clave, rapido: true }); },
+    const rango = info && Array.isArray(info.r) ? info.r : null;
+    const entero = !!(info && info.int);
+    const acotar = (v) => {
+      let x = rango ? Math.min(rango[1], Math.max(rango[0], v)) : v;
+      return entero ? Math.round(x) : x;
+    };
+    let deslizador = null;
+    const numInput = el("input", {
+      id, type: "number", value: String(valor),
+      min: rango ? String(rango[0]) : undefined,
+      max: rango ? String(rango[1]) : undefined,
+      step: entero ? "1" : "any",
+      "data-ruta": ruta,
+      oninput: (e) => {
+        if (e.target.value === "" || !Number.isFinite(e.target.valueAsNumber)) return;
+        const v = e.target.valueAsNumber;
+        if (rango && (v < rango[0] || v > rango[1])) return;
+        if (entero && !Number.isInteger(v)) return;
+        if (deslizador) deslizador.value = String(v);
+        poner(v, { clave, rapido: true });
+      },
+      onchange: (e) => {
+        if (e.target.value === "" || !Number.isFinite(e.target.valueAsNumber)) return;
+        const v = acotar(e.target.valueAsNumber);
+        if (v !== e.target.valueAsNumber) {
+          e.target.value = String(v);
+          if (deslizador) deslizador.value = String(v);
+          poner(v, { clave, rapido: true });
+        }
+      },
     });
-    hacerArrastrable(lab, control, (v) => poner(v, { clave, rapido: true }));
+    if (rango && rango[1] - rango[0] > 0 && rango[1] - rango[0] <= 1000) {
+      const span = rango[1] - rango[0];
+      const paso = entero ? 1 : span <= 2 ? 0.01 : span <= 20 ? 0.1 : 1;
+      deslizador = el("input", {
+        type: "range",
+        min: String(rango[0]),
+        max: String(rango[1]),
+        step: String(paso),
+        value: String(acotar(valor)),
+        "aria-label": etiqueta,
+        oninput: (e) => {
+          const v = acotar(Number(e.target.value));
+          numInput.value = String(v);
+          poner(v, { clave, rapido: true });
+        },
+      });
+      control = el("div", { class: "v-rango" }, deslizador, numInput);
+    } else {
+      control = numInput;
+    }
+    hacerArrastrable(lab, numInput, (v) => {
+      if (deslizador) deslizador.value = String(v);
+      poner(v, { clave, rapido: true });
+    }, rango, entero);
     lab.classList.add("arrastrable");
     lab.title += "\nArrastrá la etiqueta para cambiar el valor (Shift ×10, Alt ÷10)";
   } else if (info && info.en && (c === "string" || c === "null")) {
-    const opciones = [...new Set([...(info.en || []), ...(valor != null && valor !== "" ? [String(valor)] : [])])];
-    control = el("select", { id, "data-ruta": ruta, onchange: (e) => poner(e.target.value, { clave }) },
-      ...opciones.map((o) => el("option", { value: o, selected: o === valor }, o)));
+    const vacio = valor === null || valor === "";
+    const opciones = [...new Set([...(info.en || []), ...(vacio ? [] : [String(valor)])])];
+    const optVacio = vacio && !opciones.includes("")
+      ? [el("option", { value: "", selected: true }, info.def ? `(por defecto: ${info.def})` : "(vacío)")]
+      : [];
+    control = el("select", {
+      id, "data-ruta": ruta,
+      onchange: (e) => poner(e.target.value === "" ? (c === "null" ? null : "") : e.target.value, { clave }),
+    }, ...optVacio, ...opciones.map((o) => el("option", { value: o, selected: !vacio && o === String(valor) }, o)));
   } else {
     const texto = valor === null ? "" : String(valor);
     const ejemplos = (info && info.ej || []).filter((x) => typeof x === "string" && x !== texto).slice(0, 12);
@@ -819,21 +876,23 @@ function estaAbierto(ruta, valor) {
 function recordarAbierto(ruta, abierto) { abiertos.set(ruta, abierto); }
 
 /** Arrastrar horizontalmente la etiqueta de un número para variarlo. */
-function hacerArrastrable(etiqueta, input, poner) {
+function hacerArrastrable(etiqueta, input, poner, rango = null, entero = false) {
   etiqueta.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
     const inicio = Number(input.value) || 0;
-    const decimales = Math.min(4, (String(input.value).split(".")[1] || "").length);
-    const base = decimales ? 10 ** -decimales : Math.abs(inicio) >= 100 ? 5 : 1;
+    const decimales = entero ? 0 : Math.min(4, (String(input.value).split(".")[1] || "").length);
+    const base = entero ? 1 : decimales ? 10 ** -decimales : rango && rango[1] - rango[0] <= 2 ? 0.05 : Math.abs(inicio) >= 100 ? 5 : 1;
     const x0 = e.clientX;
     etiqueta.setPointerCapture(e.pointerId);
     document.body.classList.add("arrastrando-num");
     let raf = 0;
     const mover = (ev) => {
       const paso = base * (ev.shiftKey ? 10 : 1) / (ev.altKey ? 10 : 1);
-      const dec = Math.max(0, -Math.floor(Math.log10(paso) + 1e-9));
-      const v = Number((inicio + Math.round((ev.clientX - x0) / 4) * paso).toFixed(Math.min(dec, 6)));
+      const dec = entero ? 0 : Math.max(0, -Math.floor(Math.log10(paso) + 1e-9));
+      let v = Number((inicio + Math.round((ev.clientX - x0) / 4) * paso).toFixed(Math.min(dec, 6)));
+      if (rango) v = Math.min(rango[1], Math.max(rango[0], v));
+      if (entero) v = Math.round(v);
       if (String(v) === input.value) return;
       input.value = String(v);
       cancelAnimationFrame(raf);
