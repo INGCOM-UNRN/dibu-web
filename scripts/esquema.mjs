@@ -123,7 +123,7 @@ function funcionesDe(src) {
 function extraerMatch(cuerpo, fnsArchivo) {
   const valores = [];
   let def;
-  const agregar = (v) => { if (!valores.includes(v)) valores.push(v); };
+  const agregar = (v) => { if (v !== "" && !valores.includes(v)) valores.push(v); };
   // Recorrer sólo el nivel superior del `match` (profundidad 1) para no mezclar `match` internos.
   let prof = 0;
   let inicioLinea = 0;
