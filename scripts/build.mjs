@@ -89,7 +89,16 @@ const fixture = (rel) => {
 };
 
 // Completa el catálogo de kitchen_sink con los tipos del motor que aún sólo están en los
-// fixtures por área (p. ej. los diagramas industriales cause_effect, loop_diagram y single_line).
+// fixtures por área (diagramas industriales y de seguridad/confiabilidad).
+const AREAS_EXTRAS = {
+  cause_effect: "DIAGRAMAS INDUSTRIALES",
+  loop_diagram: "DIAGRAMAS INDUSTRIALES",
+  single_line: "DIAGRAMAS INDUSTRIALES",
+  fault_tree: "SEGURIDAD Y CONFIABILIDAD",
+  attack_tree: "SEGURIDAD Y CONFIABILIDAD",
+  ics_zone: "SEGURIDAD Y CONFIABILIDAD",
+};
+
 function catalogo() {
   const base = fixture("kitchen_sink/kitchen_sink.yaml");
   if (!base) return "";
@@ -100,7 +109,8 @@ function catalogo() {
     for (const b of lista) if (b?.type) existentes.add(b.type);
   } catch { /* base inválida */ }
   const admitidos = new Set(motor.tipos);
-  const extras = [];
+  const porArea = new Map();
+  let agregados = 0;
   for (const rel of ["diagramas_control.yaml", "diagramas_cs.yaml", "diagramas_quimica.yaml", "diagramas_comp.yaml", "diagramas_math.yaml"]) {
     const p = join(dibu, "fixtures", rel);
     if (!existsSync(p)) continue;
@@ -120,13 +130,19 @@ function catalogo() {
       if (!m) continue;
       const tipo = m[1];
       if (!admitidos.has(tipo) || existentes.has(tipo)) continue;
-      existentes.add(tipo);
-      extras.push(txt);
+      const area = AREAS_EXTRAS[tipo] || "DIAGRAMAS INDUSTRIALES";
+      if (!porArea.has(area)) porArea.set(area, []);
+      porArea.get(area).push(txt);
+      agregados++;
     }
   }
-  if (!extras.length) return base;
-  console.log(`· catálogo: +${extras.length} tipos industriales desde fixtures`);
-  return `${base.trimEnd()}\n\n# === DIAGRAMAS INDUSTRIALES (${extras.length} tipos) ===\n\n${extras.join("\n\n")}\n`;
+  if (!agregados) return base;
+  console.log(`· catálogo: +${agregados} ejemplos desde fixtures (${[...porArea.keys()].join(", ")})`);
+  let salida = base.trimEnd();
+  for (const [area, bloques] of porArea) {
+    salida += `\n\n# === ${area} (${bloques.length} ejemplos) ===\n\n${bloques.join("\n\n")}`;
+  }
+  return salida + "\n";
 }
 
 // PlantUML compilado a JavaScript con TeaVM (@plantuml/core). Va comprimido con gzip y el editor
