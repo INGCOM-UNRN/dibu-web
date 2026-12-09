@@ -137,25 +137,29 @@ const estadoArbol = await ev(`(() => {
     totalCats: cats.length,
     colapsadas: cats.slice(1).every(d => !d.open),
     hayIndustriales: cats.some(d => /industrial/i.test(d.querySelector('.ej-nom').textContent)),
+    haySeguridad: cats.some(d => /seguridad/i.test(d.querySelector('.ej-nom').textContent)),
   };
 })()`);
-comprobar("panel lateral con árbol colapsable por área", estadoArbol.visible && estadoArbol.totalCats >= 12 && estadoArbol.colapsadas && estadoArbol.hayIndustriales,
+comprobar("panel lateral con árbol colapsable por área", estadoArbol.visible && estadoArbol.totalCats >= 14 && estadoArbol.colapsadas && estadoArbol.hayIndustriales && estadoArbol.haySeguridad,
   `${estadoArbol.totalCats} categorías`);
-// Filtrar por los nuevos diagramas industriales e insertarlos.
+// Filtrar por los nuevos diagramas industriales y de seguridad/confiabilidad e insertarlos.
 await fijarTexto(JSON.stringify(""));
-for (const tipo of ["cause_effect", "loop_diagram", "single_line"]) {
+const nuevosTipos = ["cause_effect", "loop_diagram", "single_line", "fault_tree", "attack_tree", "ics_zone"];
+let insertados = 0;
+for (const tipo of nuevosTipos) {
   await ev(`(() => { const i = ${$("#ej-buscar")}; i.value = ${JSON.stringify(tipo)}; i.dispatchEvent(new Event('input')); })()`);
-  const clickOk = await ev(`(() => {
-    const b = [...document.querySelectorAll('#ej-arbol button.ej-item:not([hidden])')].find(x => x.querySelector('.ej-tipo')?.textContent === ${JSON.stringify(tipo)});
-    if (!b || !b.closest('details').open) return false;
-    b.click();
-    return true;
+  const cuantos = await ev(`(() => {
+    const bs = [...document.querySelectorAll('#ej-arbol button.ej-item:not([hidden])')].filter(x => x.querySelector('.ej-tipo')?.textContent === ${JSON.stringify(tipo)});
+    if (!bs.length || !bs.every(b => b.closest('details').open)) return 0;
+    bs.forEach(b => b.click());
+    return bs.length;
   })()`);
-  comprobar(`ejemplo industrial ${tipo} en panel lateral`, !!clickOk);
+  comprobar(`ejemplo ${tipo} en panel lateral`, cuantos > 0, `${cuantos} ejemplo(s)`);
+  insertados += cuantos;
 }
 await ev(`(() => { const i = ${$("#ej-buscar")}; i.value = ""; i.dispatchEvent(new Event('input')); })()`);
-const indOk = await hasta(`${tarjetasOk} === 3 && document.querySelectorAll('.tarjeta.error').length === 0`, 15000);
-comprobar("los 3 diagramas industriales renderizan sin errores", !!indOk);
+const indOk = await hasta(`${tarjetasOk} === ${insertados} && document.querySelectorAll('.tarjeta.error').length === 0`, 15000);
+comprobar("los nuevos diagramas industriales y de seguridad renderizan sin errores", !!indOk, `${insertados} diagramas`);
 await ev(`${$("#ej-cerrar")}.click()`);
 comprobar("botón cerrar oculta el panel lateral", await ev(`${$("#ejemplos")}.hidden === true`));
 
