@@ -21,14 +21,17 @@ const ui = {
   numeros: $("#numeros"),
   tarjetas: $("#tarjetas"),
   modo: $("#s-modo"),
-  ejemplo: $("#s-ejemplo"),
+  ejemplos: $("#ejemplos"),
+  ejArbol: $("#ej-arbol"),
+  ejBuscar: $("#ej-buscar"),
+  bEjemplos: $("#b-ejemplos"),
   seguir: $("#c-seguir"),
   zoom: $("#z-valor"),
   documento: $("#documento"),
 };
 
 const prefs = Object.assign(
-  { paleta: "tinta", modo: "auto", zoom: 0, seguir: true, izq: 46, texto: false, ajuste: false, fuentes: { sans: "", mono: "", titulos: "" } },
+  { paleta: "tinta", modo: "auto", zoom: 0, seguir: true, izq: 46, texto: false, ajuste: false, ejemplos: false, fuentes: { sans: "", mono: "", titulos: "" } },
   leerJSON(localStorage.getItem(CLAVE_PREFS)) || {}
 );
 
@@ -332,7 +335,7 @@ function pintar() {
 
   const cont = ui.tarjetas;
   if (!lista.length) {
-    cont.innerHTML = `<div class="vacio">No hay diagramas todavía.<br>Escribí un bloque como <code>- type: array</code> o insertá un ejemplo desde el menú <b>Insertar</b>.</div>`;
+    cont.innerHTML = `<div class="vacio">No hay diagramas todavía.<br>Escribí un bloque como <code>- type: array</code> o insertá un ejemplo desde el panel <b>Ejemplos</b>.</div>`;
     resumen();
     return;
   }
@@ -985,24 +988,129 @@ const catalogo = leerCatalogo(DATOS.catalogo || "");
 const ejemploPorTipo = new Map();
 for (const s of catalogo) for (const it of s.items) if (!ejemploPorTipo.has(it.tipo)) ejemploPorTipo.set(it.tipo, it);
 
+function normalizarTexto(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function aplicarEjemplos() {
+  const on = !!prefs.ejemplos;
+  ui.ejemplos.hidden = !on;
+  ui.bEjemplos.classList.toggle("activo", on);
+  ui.bEjemplos.setAttribute("aria-expanded", String(on));
+}
+
+function alternarEjemplos(on = !prefs.ejemplos) {
+  prefs.ejemplos = !!on;
+  aplicarEjemplos();
+  guardarPrefs();
+}
+
+function actualizarBotonExpandir() {
+  const cats = [...ui.ejArbol.querySelectorAll(".ej-cat:not([hidden])")];
+  const todasAbiertas = cats.length > 0 && cats.every((d) => d.open);
+  $("#ej-todo").textContent = todasAbiertas ? "Colapsar" : "Expandir";
+}
+
 function poblarEjemplos() {
-  const sel = ui.ejemplo;
-  const extra = document.createElement("optgroup");
-  extra.label = "Documentos completos";
-  extra.innerHTML = `<option value="@catalogo">Catálogo completo (YAML)</option><option value="@md">Documento Markdown de ejemplo</option>` +
-    (PUML.disponible ? `<option value="@puml">Markdown con PlantUML y dibu</option>` : "");
-  sel.appendChild(extra);
+  const cont = ui.ejArbol;
+  cont.innerHTML = "";
+  const crearCategoria = (nombre, items, abierta = false) => {
+    const det = document.createElement("details");
+    det.className = "ej-cat";
+    det.open = abierta;
+    det.dataset.cat = normalizarTexto(nombre);
+    det.setAttribute("role", "treeitem");
+    const sum = document.createElement("summary");
+    sum.innerHTML = `<span class="ej-nom">${esc(nombre)}</span><span class="ej-cnt">${items.length}</span>`;
+    const lista = document.createElement("div");
+    lista.className = "ej-lista";
+    lista.setAttribute("role", "group");
+    for (const it of items) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ej-item";
+      b.dataset.ejemplo = it.valor;
+      b.dataset.busq = normalizarTexto(`${it.etiqueta} ${it.detalle || ""}`);
+      b.title = it.detalle ? `${it.etiqueta} — ${it.detalle}` : it.etiqueta;
+      b.innerHTML = `<span class="ej-tipo">${esc(it.etiqueta)}</span>` +
+        (it.detalle ? `<span class="ej-tit">${esc(it.detalle)}</span>` : "");
+      lista.appendChild(b);
+    }
+    det.append(sum, lista);
+    det.addEventListener("toggle", actualizarBotonExpandir);
+    cont.appendChild(det);
+  };
+
+  const docs = [
+    { valor: "@catalogo", etiqueta: "Catálogo completo (YAML)", detalle: "Todos los tipos en un solo archivo" },
+    { valor: "@md", etiqueta: "Documento Markdown", detalle: "Apunte de ejemplo con fences dibu" },
+  ];
+  if (PUML.disponible) docs.push({ valor: "@puml", etiqueta: "Markdown con PlantUML", detalle: "Fences PlantUML y dibu juntos" });
+  crearCategoria("Documentos completos", docs, true);
+
   catalogo.forEach((s, si) => {
-    const g = document.createElement("optgroup");
-    g.label = s.nombre;
-    s.items.forEach((it, ii) => {
-      const o = document.createElement("option");
-      o.value = `${si}:${ii}`;
-      o.textContent = it.titulo ? `${it.tipo} — ${it.titulo}` : it.tipo;
-      g.appendChild(o);
-    });
-    sel.appendChild(g);
+    crearCategoria(
+      s.nombre,
+      s.items.map((it, ii) => ({ valor: `${si}:${ii}`, etiqueta: it.tipo, detalle: it.titulo })),
+      false
+    );
   });
+
+  const vacio = document.createElement("div");
+  vacio.className = "ej-vacio";
+  vacio.hidden = true;
+  vacio.textContent = "Sin coincidencias.";
+  cont.appendChild(vacio);
+  actualizarBotonExpandir();
+}
+
+let estadoPrevioArbol = null;
+function filtrarEjemplos(consulta) {
+  const q = normalizarTexto(consulta.trim());
+  const cats = [...ui.ejArbol.querySelectorAll(".ej-cat")];
+  if (!q) {
+    cats.forEach((d, i) => {
+      d.hidden = false;
+      const items = [...d.querySelectorAll(".ej-item")];
+      items.forEach((b) => (b.hidden = false));
+      d.querySelector(".ej-cnt").textContent = String(items.length);
+      if (estadoPrevioArbol) d.open = estadoPrevioArbol[i];
+    });
+    estadoPrevioArbol = null;
+    ui.ejArbol.querySelector(".ej-vacio").hidden = true;
+    actualizarBotonExpandir();
+    return;
+  }
+  if (!estadoPrevioArbol) estadoPrevioArbol = cats.map((d) => d.open);
+  let visiblesTotal = 0;
+  for (const d of cats) {
+    const catCoincide = d.dataset.cat.includes(q);
+    let visibles = 0;
+    for (const b of d.querySelectorAll(".ej-item")) {
+      const ok = catCoincide || b.dataset.busq.includes(q);
+      b.hidden = !ok;
+      if (ok) visibles++;
+    }
+    d.hidden = visibles === 0;
+    d.querySelector(".ej-cnt").textContent = String(visibles);
+    if (visibles > 0) d.open = true;
+    visiblesTotal += visibles;
+  }
+  ui.ejArbol.querySelector(".ej-vacio").hidden = visiblesTotal > 0;
+  actualizarBotonExpandir();
+}
+
+function activarEjemplo(v) {
+  if (!v) return;
+  if (v.startsWith("@")) {
+    if (ui.texto.value.trim() && !confirm("Esto reemplaza el documento actual. ¿Continuar?")) return;
+    if (v === "@catalogo") cargarTexto(DATOS.catalogo, "kitchen_sink.yaml");
+    else if (v === "@puml") cargarTexto(EJEMPLO_PUML, "plantuml.md");
+    else cargarTexto(DATOS.markdown, "kitchen_sink.md");
+    return;
+  }
+  const [si, ii] = v.split(":").map(Number);
+  insertarEjemplo(catalogo[si].items[ii]);
 }
 
 function insertarEjemplo(it) {
@@ -1068,7 +1176,7 @@ function textoInicial() {
     .map((k) => ejemploPorTipo.get(k)).filter(Boolean);
   const base = elegidos.length ? elegidos : catalogo.flatMap((s) => s.items).slice(0, 3);
   return "# Bienvenido a dibu. Cada elemento de la lista es un diagrama.\n" +
-    "# Hay más ejemplos en el menú «Insertar» (uno por tipo, agrupados por área) y en\n" +
+    "# Hay más ejemplos en el panel «Ejemplos» (agrupados por área temática) y en\n" +
     "# «Catálogo completo». También podés abrir un .yaml / .md o arrastrarlo a la ventana.\n\n" +
     base.map((b) => b.texto).join("\n\n") + "\n";
 }
@@ -1182,20 +1290,19 @@ function conectarEventos() {
   ui.modo.onchange = () => { prefs.modo = ui.modo.value; guardarPrefs(); estado.activo = -1; programarRender(true); };
   ui.seguir.checked = prefs.seguir;
   ui.seguir.onchange = () => { prefs.seguir = ui.seguir.checked; guardarPrefs(); };
-  ui.ejemplo.onchange = () => {
-    const v = ui.ejemplo.value;
-    ui.ejemplo.value = "";
-    if (!v) return;
-    if (v.startsWith("@")) {
-      if (ui.texto.value.trim() && !confirm("Esto reemplaza el documento actual. ¿Continuar?")) return;
-      if (v === "@catalogo") cargarTexto(DATOS.catalogo, "kitchen_sink.yaml");
-      else if (v === "@puml") cargarTexto(EJEMPLO_PUML, "plantuml.md");
-      else cargarTexto(DATOS.markdown, "kitchen_sink.md");
-      return;
-    }
-    const [si, ii] = v.split(":").map(Number);
-    insertarEjemplo(catalogo[si].items[ii]);
+  ui.bEjemplos.onclick = () => alternarEjemplos();
+  $("#ej-cerrar").onclick = () => alternarEjemplos(false);
+  $("#ej-todo").onclick = () => {
+    const cats = [...ui.ejArbol.querySelectorAll(".ej-cat:not([hidden])")];
+    const abrir = cats.some((d) => !d.open);
+    cats.forEach((d) => (d.open = abrir));
+    actualizarBotonExpandir();
   };
+  ui.ejBuscar.addEventListener("input", () => filtrarEjemplos(ui.ejBuscar.value));
+  ui.ejArbol.addEventListener("click", (e) => {
+    const btn = e.target.closest("button.ej-item");
+    if (btn) activarEjemplo(btn.dataset.ejemplo);
+  });
   const texto = [$("#c-texto"), $("#i-texto")];
   const ponerTexto = (v) => {
     prefs.texto = v;
@@ -1471,6 +1578,7 @@ async function arrancar() {
   iniciarAsistente();
   iniciarVisual();
   poblarEjemplos();
+  aplicarEjemplos();
   aplicarPaleta();
   aplicarZoom();
   aplicarAjuste();

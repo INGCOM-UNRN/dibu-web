@@ -16,9 +16,7 @@
     <button id="b-guardar" title="Descargar el texto (Ctrl+S)">Guardar</button>
     <input id="archivo" type="file" accept=".yaml,.yml,.json,.md,.markdown,.txt,.puml,.plantuml,.pu" hidden>
     <span class="sep"></span>
-    <label class="campo">Insertar
-      <select id="s-ejemplo" title="Insertar un ejemplo al final del documento"><option value="">ejemplo…</option></select>
-    </label>
+    <button id="b-ejemplos" aria-expanded="false" aria-controls="ejemplos" title="Mostrar u ocultar el panel lateral de ejemplos">Ejemplos</button>
     <label class="campo">Formato
       <select id="s-modo" title="Cómo interpretar el texto">
         <option value="auto">automático</option>
@@ -41,7 +39,19 @@
   </nav>
 </header>
 
-<main id="panel">
+<div class="espacio">
+  <aside id="ejemplos" hidden aria-label="Ejemplos por área temática">
+    <div class="ej-cabecera">
+      <strong>Ejemplos</strong>
+      <button id="ej-todo" type="button" class="ej-mini" title="Expandir o colapsar todas las categorías">Expandir</button>
+      <button id="ej-cerrar" type="button" class="icono" aria-label="Cerrar panel de ejemplos" title="Cerrar">✕</button>
+    </div>
+    <div class="ej-filtro">
+      <input id="ej-buscar" type="search" placeholder="Filtrar por tipo o tema…" aria-label="Filtrar ejemplos">
+    </div>
+    <div id="ej-arbol" role="tree" aria-label="Categorías de ejemplos"></div>
+  </aside>
+  <main id="panel">
   <section class="editor" aria-label="Editor">
     <div class="pestanas" role="tablist">
       <button id="t-codigo" role="tab" class="activo" aria-selected="true" title="Editar el texto YAML / JSON / Markdown (Ctrl+E alterna)">Código</button>
@@ -92,7 +102,8 @@
     <div id="tarjetas"></div>
     <article id="documento" hidden aria-label="Documento"></article>
   </section>
-</main>
+  </main>
+</div>
 
 <footer class="estado">
   <span id="e-motor">Cargando motor…</span>
