@@ -125,7 +125,11 @@ const elegir = (v) => ev(`(() => {
 })()`);
 await ev("window.confirm = () => true");
 comprobar("panel de ejemplos arranca oculto", await ev(`${$("#ejemplos")}.hidden === true`));
+const anchoOculto = await ev(`[${$("#panel")}.getBoundingClientRect().width, window.innerWidth]`);
+comprobar("sin panel de ejemplos, editor y vista ocupan el ancho completo", Math.abs(anchoOculto[0] - anchoOculto[1]) < 2, `${Math.round(anchoOculto[0])}/${anchoOculto[1]} px`);
 await ev(`${$("#b-ejemplos")}.click()`);
+const anchoAbierto = await ev(`[${$("#ejemplos")}.getBoundingClientRect().width, ${$("#panel")}.getBoundingClientRect().width, window.innerWidth]`);
+comprobar("con panel de ejemplos, los paneles llenan el ancho completo", Math.abs(anchoAbierto[0] + anchoAbierto[1] - anchoAbierto[2]) < 2, `${Math.round(anchoAbierto[0])}+${Math.round(anchoAbierto[1])}/${anchoAbierto[2]} px`);
 const estadoArbol = await ev(`(() => {
   const cats = [...document.querySelectorAll('#ej-arbol details.ej-cat')];
   return {
