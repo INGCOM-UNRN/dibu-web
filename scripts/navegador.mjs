@@ -35,8 +35,10 @@ function buscarChrome() {
 const perfil = mkdtempSync(join(tmpdir(), "dibu-web-chrome-"));
 const puerto = 9300 + Math.floor(Math.random() * 500);
 const args = ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${perfil}`, `--remote-debugging-port=${puerto}`, "--window-size=1400,900", "about:blank"];
-if (process.env.CI) args.unshift("--no-sandbox");
-const chrome = spawn(buscarChrome(), args, { stdio: "ignore" });
+if (process.env.CI) args.unshift("--no-sandbox", "--disable-dev-shm-usage");
+const chrome = spawn(buscarChrome(), args, { stdio: ["ignore", "ignore", "pipe"] });
+let chromeErr = "";
+chrome.stderr.on("data", (d) => { if (chromeErr.length < 4000) chromeErr += d; });
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 let fallas = 0;
@@ -56,10 +58,15 @@ process.on("unhandledRejection", (e) => { console.error("✗", e?.message || e);
 setTimeout(() => { console.error("✗ tiempo agotado"); terminar(1); }, 120000).unref();
 
 let pestanas;
-for (let i = 0; i < 100 && !pestanas; i++) {
+for (let i = 0; i < 200 && !pestanas && chrome.exitCode === null; i++) {
   try { pestanas = await (await fetch(`http://127.0.0.1:${puerto}/json`)).json(); } catch { await esperar(150); }
 }
-if (!pestanas) { console.error("✗ Chrome no expuso DevTools"); terminar(1); }
+if (!pestanas) {
+  console.error("✗ Chrome no expuso DevTools" + (chrome.exitCode !== null ? ` (exit ${chrome.exitCode})` : ""));
+  if (chromeErr.trim()) console.error(chromeErr.trim());
+  terminar(1);
+  await new Promise(() => {});
+}
 const ws = new WebSocket(pestanas.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((r, x) => { ws.onopen = r; ws.onerror = x; });
 let sec = 0;
