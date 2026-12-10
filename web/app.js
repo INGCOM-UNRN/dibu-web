@@ -114,6 +114,12 @@ function base64ABytes(b64) {
   return out;
 }
 
+async function descomprimirGzip(bytes) {
+  const ds = new DecompressionStream("gzip");
+  const stream = new Blob([bytes]).stream().pipeThrough(ds);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
 // ======================================================================
 // Troceo del texto en bloques (con su rango de líneas)
 // ======================================================================
@@ -249,18 +255,26 @@ async function calcularTrozo(tr, modo) {
   const x = r.resultado;
   if (x.error) {
     const e = ajustarError(x.error, tr.cuerpoIni);
-    return { items: [{ error: e.texto, linea: e.linea ?? tr.ini, tipo: tipoDeTexto(tr.texto) }], guardar: true };
+    const linea = x.line ? tr.cuerpoIni + x.line - 1 : (e.linea ?? tr.ini);
+    return { items: [{ error: e.texto, linea, tipo: tipoDeTexto(tr.texto) }], guardar: true };
   }
   if (!x.blocks.length) return { items: [{ error: "no hay bloques", linea: tr.ini }], guardar: true };
   return {
-    items: x.blocks.map((b) => ({ svg: b.svg, tipo: b.type || "?", id: b.id, titulo: b.title, error: b.error, linea: b.error ? tr.ini : null })),
+    items: x.blocks.map((b) => ({
+      svg: b.svg,
+      tipo: b.type || "?",
+      id: b.id,
+      titulo: b.title,
+      error: b.error,
+      linea: b.error ? (b.line ? tr.cuerpoIni + b.line - 1 : tr.ini) : null,
+    })),
     guardar: true,
   };
 }
 
 function tipoDeTexto(t, tr) {
   if (tr && tr.lenguaje === "plantuml") return "plantuml";
-  const m = /^[ \t-]*type:\s*["']?([\w-]+)/m.exec(t);
+  const m = /^[ \t-]*type:\s*["']?([\w/-]+)/m.exec(t);
   return m ? m[1] : "?";
 }
 
@@ -1588,7 +1602,10 @@ async function arrancar() {
   cargarTexto(compartido ?? (guardado !== null ? guardado : textoInicial()));
 
   try {
-    const modulo = await WebAssembly.compile(base64ABytes(DATOS.wasm));
+    const bytesWasm = DATOS.wasmGz
+      ? await descomprimirGzip(base64ABytes(DATOS.wasmGz))
+      : base64ABytes(DATOS.wasm);
+    const modulo = await WebAssembly.compile(bytesWasm);
     estado.motor = new Motor(modulo, DATOS.worker);
     const r = await estado.motor.listo;
     if (!r.ok) throw new Error(r.error);

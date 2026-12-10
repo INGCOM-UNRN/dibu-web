@@ -80,4 +80,17 @@ comprobar(conTema("type: array\nvalues: [1]\ntheme: dark", "ink").blocks[0].svg.
 comprobar(!!conTema(arr, { colors: { background: "red\" onload=\"x" } }).error, "theme: rechaza colores inválidos");
 const md = llamar("dibu_render_md_theme", JSON.stringify({ text: arr, theme: "high-contrast" }));
 comprobar(!!md.svg && md.name.startsWith("estructura-"), "theme: Markdown con theme");
+
+// Fase 5-10: namespaces, composición (expand), validate y cuota anti-DoS.
+comprobar(tipos.length >= 79 && tipos.includes("fault_tree") && tipos.includes("attack_tree") && tipos.includes("ics_zone"), "tipos >= 79 con industriales/seguridad");
+comprobar(llamar("dibu_render", "type: cs/stack\nvalues: [1, 2]", 1).blocks[0].svg.startsWith("<svg"), "namespace dominio/tipo (cs/stack)");
+const yamlComp = "defaults:\n  title: Compartido\ndefs:\n  vals: [10, 20]\nblocks:\n  - type: stack\n    values: { $ref: '#/defs/vals' }\n";
+const exp = llamar("dibu_expand", yamlComp);
+comprobar(exp.blocks?.[0]?.title === "Compartido" && exp.blocks?.[0]?.values?.[1] === 20, "dibu_expand: defaults + defs + $ref");
+const val = llamar("dibu_validate", "type: stack\nvalues: [1]\ncampo_desconocido: 1\n");
+comprobar(val.blocks?.[0]?.warnings?.length > 0, "dibu_validate: detecta campo desconocido");
+const gigante = "type: stack\nvalues: [" + "1,".repeat(1_200_000) + "1]";
+const cuota = llamar("dibu_render", gigante, 1);
+comprobar(!!cuota.error && /límite/.test(cuota.error), "cuota anti-DoS: rechaza entrada > 2 MiB");
+
 process.exit(fallas ? 1 : 0);

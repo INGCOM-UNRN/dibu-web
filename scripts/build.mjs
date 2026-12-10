@@ -7,7 +7,7 @@
 //   PLANTUML_DIR  paquete @plantuml/core (por defecto node_modules/@plantuml/core, `npm ci`).
 //                 Sin él, el editor se construye igual pero no dibuja los bloques PlantUML.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -172,8 +172,9 @@ function plantuml() {
 // JSON seguro para incrustar dentro de <script>.
 const js = (v) =>
   JSON.stringify(v).replace(/</g, "\\u003c").replace(/[\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16));
+const wasmGz = gzipSync(wasm, { level: 9 }).toString("base64");
 const datos = `window.DIBU = {
-  wasm: ${js(wasm.toString("base64"))},
+  wasmGz: ${js(wasmGz)},
   worker: ${js(leer(join(web, "worker.js")))},
   catalogo: ${js(catalogo())},
   markdown: ${js(fixture("kitchen_sink/kitchen_sink.md"))},
@@ -192,4 +193,20 @@ mkdirSync(dist, { recursive: true });
 const salida = join(dist, "index.html");
 writeFileSync(salida, html.replace("<html", () => comentario(avisoPlantuml) + "<html"));
 const kb = (n) => (n / 1024).toFixed(0) + " KiB";
-console.log(`✓ ${salida} (${kb(statSync(salida).size)}, motor ${kb(wasm.length)})`);
+console.log(`✓ ${salida} (${kb(statSync(salida).size)}, motor ${kb(wasm.length)} → ${kb(Buffer.byteLength(wasmGz))} gzip b64)`);
+
+if (process.argv.includes("--sharded")) {
+  const scriptShards = join(dibu, "scripts", "build_wasm_shards.mjs");
+  if (!existsSync(scriptShards)) {
+    console.error(`No se encontró ${scriptShards} en el repo dibu.`);
+    process.exit(1);
+  }
+  const dirShards = join(dist, "shards");
+  mkdirSync(dirShards, { recursive: true });
+  console.log("· compilando shards WASM por familia (Fase 6)");
+  execFileSync("node", [scriptShards, "--out-dir", dirShards], { cwd: dibu, stdio: "inherit" });
+  const router = join(dibu, "crates", "dibu-wasm", "js", "router.mjs");
+  if (existsSync(router)) copyFileSync(router, join(dirShards, "router.mjs"));
+  const archivos = readdirSync(dirShards).filter((f) => f.endsWith(".wasm"));
+  console.log(`✓ ${dirShards}: ${archivos.length} shards WASM + router.mjs`);
+}
