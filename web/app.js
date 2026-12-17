@@ -31,7 +31,7 @@ const ui = {
 };
 
 const prefs = Object.assign(
-  { paleta: "tinta", modo: "auto", zoom: 0, seguir: true, izq: 46, texto: false, ajuste: false, ejemplos: false, fuentes: { sans: "", mono: "", titulos: "" } },
+  { paleta: "tinta", modo: "auto", zoom: 0, seguir: true, izq: 46, texto: false, ajuste: false, ejemplos: false, ejAgrupar: "area", fuentes: { sans: "", mono: "", titulos: "" } },
   leerJSON(localStorage.getItem(CLAVE_PREFS)) || {}
 );
 
@@ -1002,6 +1002,45 @@ const catalogo = leerCatalogo(DATOS.catalogo || "");
 const ejemploPorTipo = new Map();
 for (const s of catalogo) for (const it of s.items) if (!ejemploPorTipo.has(it.tipo)) ejemploPorTipo.set(it.tipo, it);
 
+const ORDEN_LENGUAJES = ["Python", "C", "Java", "General / Otros"];
+const TIPOS_PYTHON = new Set(["expr_eval", "func_box", "sequence_op", "format_grid", "exception_flow"]);
+const TIPOS_C = new Set(["memory_map", "heap_allocator", "bitwise_op", "stream_io", "contract_box", "concurrency_timeline", "struct", "byte_layout"]);
+const TIPOS_JAVA = new Set(["generics_variance", "vtable", "io_pipeline", "flame_graph"]);
+
+function lenguajesDeEjemplo(it, nombreSeccion) {
+  const txt = it.texto || "";
+  const tit = normalizarTexto(`${it.titulo || ""} ${nombreSeccion || ""}`);
+  const langs = new Set();
+
+  if (
+    TIPOS_PYTHON.has(it.tipo) ||
+    /\bvariant:\s*(?:python|python_sequence|python_legb|range)\b/.test(txt) ||
+    /\blang:\s*python\b/.test(txt) ||
+    /\bstyle:\s*blockly\b/.test(txt) ||
+    /\b(?:python|f-string|range\(|legb|cortocircuito)\b/.test(tit)
+  ) {
+    langs.add("Python");
+  }
+  if (
+    TIPOS_C.has(it.tipo) ||
+    /\bvariant:\s*(?:c|c_string|c_decl|pointer_arith|argv|bitfield)\b/.test(txt) ||
+    /\blang:\s*c\b/.test(txt) ||
+    /\b(?:en c|malloc|free\(|sizeof|argc|argv|punteros?|espiral|bit-fields?)\b/.test(tit)
+  ) {
+    langs.add("C");
+  }
+  if (
+    TIPOS_JAVA.has(it.tipo) ||
+    /\bvariant:\s*(?:java|java_oop|gc|java_hashmap|exception_unwinding|dynamic_array|stream_buffer|algebraic_contract)\b/.test(txt) ||
+    /\blang:\s*java\b/.test(txt) ||
+    /\b(?:java|arraylist|hashmap|scanner|string pool|try-with-resources|vtable|oop)\b/.test(tit)
+  ) {
+    langs.add("Java");
+  }
+  if (langs.size === 0) langs.add("General / Otros");
+  return [...langs];
+}
+
 function normalizarTexto(s) {
   return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
@@ -1062,13 +1101,45 @@ function poblarEjemplos() {
   if (PUML.disponible) docs.push({ valor: "@puml", etiqueta: "Markdown con PlantUML", detalle: "Fences PlantUML y dibu juntos" });
   crearCategoria("Documentos completos", docs, true);
 
-  catalogo.forEach((s, si) => {
-    crearCategoria(
-      s.nombre,
-      s.items.map((it, ii) => ({ valor: `${si}:${ii}`, etiqueta: it.tipo, detalle: it.titulo })),
-      false
-    );
+  const modoAgrupar = prefs.ejAgrupar === "lenguaje" ? "lenguaje" : "area";
+  document.querySelectorAll(".ej-agrupar button").forEach((btn) => {
+    btn.classList.toggle("activo", btn.dataset.agrupar === modoAgrupar);
   });
+
+  if (modoAgrupar === "lenguaje") {
+    const porLang = new Map(ORDEN_LENGUAJES.map((l) => [l, []]));
+    catalogo.forEach((s, si) => {
+      s.items.forEach((it, ii) => {
+        const langs = lenguajesDeEjemplo(it, s.nombre);
+        for (const lg of langs) {
+          porLang.get(lg).push({
+            valor: `${si}:${ii}`,
+            etiqueta: it.tipo,
+            detalle: it.titulo,
+          });
+        }
+      });
+    });
+    for (const [lg, items] of porLang) {
+      if (items.length) crearCategoria(lg, items, lg !== "General / Otros");
+    }
+  } else {
+    catalogo.forEach((s, si) => {
+      crearCategoria(
+        s.nombre,
+        s.items.map((it, ii) => {
+          const langs = lenguajesDeEjemplo(it, s.nombre).filter((l) => l !== "General / Otros");
+          const suf = langs.length ? ` [${langs.join("/")}]` : "";
+          return {
+            valor: `${si}:${ii}`,
+            etiqueta: it.tipo,
+            detalle: `${it.titulo}${suf}`.trim(),
+          };
+        }),
+        false
+      );
+    });
+  }
 
   const vacio = document.createElement("div");
   vacio.className = "ej-vacio";
@@ -1313,6 +1384,15 @@ function conectarEventos() {
     actualizarBotonExpandir();
   };
   ui.ejBuscar.addEventListener("input", () => filtrarEjemplos(ui.ejBuscar.value));
+  document.querySelectorAll(".ej-agrupar button").forEach((btn) => {
+    btn.onclick = () => {
+      prefs.ejAgrupar = btn.dataset.agrupar;
+      guardarPrefs();
+      estadoPrevioArbol = null;
+      poblarEjemplos();
+      if (ui.ejBuscar.value.trim()) filtrarEjemplos(ui.ejBuscar.value);
+    };
+  });
   ui.ejArbol.addEventListener("click", (e) => {
     const btn = e.target.closest("button.ej-item");
     if (btn) activarEjemplo(btn.dataset.ejemplo);

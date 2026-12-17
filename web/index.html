@@ -47,7 +47,11 @@
       <button id="ej-cerrar" type="button" class="icono" aria-label="Cerrar panel de ejemplos" title="Cerrar">✕</button>
     </div>
     <div class="ej-filtro">
-      <input id="ej-buscar" type="search" placeholder="Filtrar por tipo o tema…" aria-label="Filtrar ejemplos">
+      <input id="ej-buscar" type="search" placeholder="Filtrar por tipo, tema o lenguaje…" aria-label="Filtrar ejemplos">
+      <div class="segmentado ej-agrupar" role="group" aria-label="Agrupar ejemplos">
+        <button id="ej-por-area" type="button" data-agrupar="area" class="activo" title="Agrupar por área temática">Por área</button>
+        <button id="ej-por-lenguaje" type="button" data-agrupar="lenguaje" title="Agrupar por lenguaje de programación (Python, C, Java)">Por lenguaje</button>
+      </div>
     </div>
     <div id="ej-arbol" role="tree" aria-label="Categorías de ejemplos"></div>
   </aside>
